@@ -65,10 +65,14 @@ Then fill in the agent profile (name, description, README, keywords such as
 `wish`, `goal`, `reminder`, `witness`) so ASI:One search can find it, and
 test it via **Chat with Agent**.
 
-Optional Merry Shipmas counter: hosted agents ignore `.env` files — add
-`MS_INGEST_KEY` and `MS_INGEST_URL` as **Agent Secrets** instead
-(`avctl hosting secret set`, or the Secrets tab in the dashboard). Secrets
-are exposed to the code as environment variables.
+Merry Shipmas real-user counter: `agent.py` includes the official
+project-page snippet (`track_shipmas_user`), called on every chat message.
+It reports an HMAC hash of the sender id to the hackathon counter, which
+deduplicates real users. It only needs `MS_INGEST_KEY` from the project
+page's "Connect your app" section; hosted agents ignore `.env` files, so
+add it as an **Agent Secret** instead (Build tab → gear icon → Secrets →
+New Secret; the agent must be stopped to add one). Secrets are exposed to
+the code as environment variables. Unset = counting disabled.
 
 ## Run locally
 
@@ -94,7 +98,7 @@ Environment variables (see `.env.example`):
 | `AGENT_SEED_PHRASE` | local mode only | Agent identity seed. Never commit it. Unset = hosted mode. |
 | `WISH_DB_PATH` | no | SQLite path (default `wishes.db`). |
 | `PORT` | no | Local port (default `8001`). |
-| `MS_INGEST_KEY` / `MS_INGEST_URL` | no | Merry Shipmas real-user counter; leave empty to disable. |
+| `MS_INGEST_KEY` | no | Merry Shipmas real-user counter key; leave empty to disable counting. |
 
 ## Test
 
