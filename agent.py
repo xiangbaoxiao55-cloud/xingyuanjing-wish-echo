@@ -13,7 +13,11 @@ Two ways to run the same code:
    Connect -> Mailbox. Wishes persist in a local SQLite file.
    The seed phrase is the agent's identity: keep it secret and stable.
 """
+import asyncio
+import hmac
+import json
 import os
+import urllib.request
 
 from uagents import Agent, Context, Protocol
 from uagents_core.contrib.protocols.chat import (
@@ -59,30 +63,48 @@ def _store_for(ctx: Context):
     return KeyValueWishStore(ctx.storage)
 
 
-def count_real_user(sender: str) -> None:
-    """Optional Merry Shipmas real-user counter hook.
+def track_shipmas_user(sender: str) -> None:
+    """Merry Shipmas real-user counter (official project-page snippet).
 
-    Set MS_INGEST_KEY and MS_INGEST_URL (from the project page's
-    "Connect your app" snippet) to report each sender once; the counter
-    deduplicates senders and stores only a salted hash. No-op when unset.
-    On Agentverse, add both as Agent Secrets (hosted agents ignore .env);
-    secrets are exposed to the code as environment variables.
+    Reports each sender to the hackathon counter, which deduplicates and
+    stores only an HMAC hash of the sender id. Needs MS_INGEST_KEY from
+    the project page's "Connect your app" section; on Agentverse add it
+    as an Agent Secret (hosted agents ignore .env; secrets are exposed
+    to the code as environment variables). No-op when unset, and counting
+    must never break the chat.
     """
-    key = os.environ.get("MS_INGEST_KEY")
-    url = os.environ.get("MS_INGEST_URL")
-    if not key or not url:
+    key, raw = os.getenv("MS_INGEST_KEY", "").strip(), str(sender or "").strip()
+    if not (key and raw):
         return
-    try:
-        import requests
+    digest = hmac.digest(
+        key.encode("utf-8"),
+        f"xingyuanjing-wish-echo-6ee449:fetch:{raw}".encode("utf-8"),
+        "sha256",
+    ).hex()
+    payload = json.dumps({
+        "project_id": "xingyuanjing-wish-echo-6ee449",
+        "channel": "fetch",
+        "hashed_person_id": f"u_{digest[:24]}",
+    }).encode("utf-8")
 
-        requests.post(
-            url,
-            data=sender.encode(),
-            headers={"X-MS-Ingest-Key": key, "Content-Type": "text/plain"},
-            timeout=5,
-        )
-    except Exception:
-        pass  # counting must never break the chat
+    def _send():
+        try:
+            req = urllib.request.Request(
+                "https://app.merryshipmas.com/api/v1/public/users",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            req.add_unredirected_header("X-MS-Ingest-Key", key)
+            with urllib.request.urlopen(req, timeout=3):
+                pass
+        except Exception:
+            pass
+
+    try:
+        asyncio.get_running_loop().run_in_executor(None, _send)
+    except RuntimeError:
+        _send()
 
 
 protocol = Protocol(spec=chat_protocol_spec)
@@ -92,7 +114,7 @@ protocol = Protocol(spec=chat_protocol_spec)
 async def handle_chat(ctx: Context, sender: str, msg: ChatMessage):
     await ctx.send(sender, ChatAcknowledgement(acknowledged_msg_id=msg.msg_id))
     text = "".join(item.text for item in msg.content if isinstance(item, TextContent))
-    count_real_user(sender)
+    track_shipmas_user(sender)
     reply = handle_message(_store_for(ctx), owner=sender, message=text)
     await ctx.send(
         sender,
